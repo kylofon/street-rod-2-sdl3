@@ -41,6 +41,7 @@ remove it when it is done; subtasks marked `U<n> pending` are added automaticall
 ## Status
 
 - **Done:** S0.1 (repo), S1.1–S1.4 (unpacked, indexed, matched with SR1, Ghidra: `port/RE_GUIDE.md` §1–2); S1.5 (what changed, `RE_GUIDE.md` §3); S2.3, S2.5 (`FORMATS.md`); S2.1, S2.2, S2.4 waiting for your U5 checks. Phase 3: all delta specs (`port/spec/*.md`, 913/913 functions, `tools/sr2_coverage.py`).
+- **Enhanced:** the Enhanced repo exists since 2026-10-15 (`C:\Coding\StreetRod2Enhanced`, from v0.1.0, created while the playtests were open); engine bugs are fixed here first, then ported there by hand.
 - **Next:** v0.1.0 is published (https://github.com/kylofon/street-rod-2-sdl3/releases/tag/v0.1.0). Your playtests (User to-do) → S5.6 fix batch(es) → v0.1.x patch release. When the playtests pass, the faithful port is finished and the Enhanced repo can start (game-port-setup mode B).
 - Escalation rule: a subtask that fails twice on Sonnet → new Opus session with a 5-line note
   (symptom, file, what was tried). Never carry an old transcript over.
@@ -190,13 +191,13 @@ fixed here first, then ported to Enhanced.
 ## Enhanced backlog (not done in this repo)
 Ideas collected while porting. One row each; they become the Enhanced repo's subtasks. Seeded from
 what `../StreetRodEnhanced` already does for the shared engine.
-| Id | Idea | Model | Size |
-|---|---|---|---|
-| E1 | Port Street Rod Enhanced's render back end: high resolution, smooth motion at the original draw distance (`../StreetRodEnhanced/ENHANCED.md` stage 1) | O | L |
-| E2 | Longer draw distance (SRE stage 2) | O | M |
-| E3 | Launcher from `../StreetRodEnhanced/launcher/`: game folder, sound device, switches, window options | S | M |
-| E4 | Gamepad and key bindings, A/Z gear keys option | S | S |
-| E5 | Widescreen / integer scaling options | S | M |
+| Id | Idea | Model | Size | Status |
+|---|---|---|---|---|
+| E1 | Port Street Rod Enhanced's render back end: high resolution, smooth motion at the original draw distance (`../StreetRodEnhanced/ENHANCED.md` stage 1) | O | L | moved -> Street Rod 2 Enhanced S2.1 |
+| E2 | Longer draw distance (SRE stage 2) | O | M | moved -> Street Rod 2 Enhanced S2.2 |
+| E3 | Launcher from `../StreetRodEnhanced/launcher/`: game folder, sound device, switches, window options | S | M | moved -> Street Rod 2 Enhanced S3.2 |
+| E4 | Gamepad and key bindings, A/Z gear keys option | S | S | moved -> Street Rod 2 Enhanced S3.1 |
+| E5 | Widescreen / integer scaling options | S | M | moved -> Street Rod 2 Enhanced S2.3 |
 
 ## User tasks (cheap for you, expensive for a model)
 

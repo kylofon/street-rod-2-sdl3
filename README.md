@@ -40,3 +40,5 @@ sr2port\     the port (from phase 4)
 
 MIT for the code in this repository (see [LICENSE](LICENSE)). Street Rod 2 is © California Dreams /
 Logical Design Works.
+
+An enhanced version (high resolution, smooth motion, more options) is in the making: `C:\Coding\StreetRod2Enhanced` (local until it has a remote).
