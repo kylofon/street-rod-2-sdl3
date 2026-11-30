@@ -11,16 +11,18 @@ Status and plan: [PLAN.md](PLAN.md) (as a page: `python tools/plan_site.py`, the
 
 ## Running
 
-Download: [v0.1.0 for Windows x64](https://github.com/kylofon/street-rod-2-sdl3/releases/tag/v0.1.0) (needs your own copy of the game).
+Download: [v0.2.0 for Windows x64](https://github.com/kylofon/street-rod-2-sdl3/releases/tag/v0.2.0) (needs your own copy of the game).
 
 
 Build (MSYS2 mingw64, see `sr2port/PORTING.md`), put the installed game in `Game\`, then either start
-the launcher, **`Street Rod 2.exe`** (built beside `sr2port.exe` when wxWidgets 3.2 is installed: game folder,
-graphics, sound AdLib / Normal, the game's switches, window size, full screen), or run the port directly:
+the launcher, **`Street Rod 2.exe`** (built beside `sr2port.exe` when wxWidgets 3.2 is installed: the window shows
+the game folder and Play; the Game settings menu has a page each for options (the game's switches), graphics
+(window size, full screen, video), sound (AdLib / Normal) and key bindings), or run the port directly:
 
 ```text
 sr2port.exe --game-dir Game v adlib      (v = VGA, adlib or speaker = sound; no menus)
 sr2port.exe --game-dir Game              (the original's text menus for video and sound)
+sr2port.exe --game-dir Game v adlib --keys gas=0x11,brake=0x1F   (drive with W / S; see sr2port/PORTING.md)
 ```
 
 ## Layout

@@ -11,7 +11,7 @@ Ground truth when a spec is unclear: `python ../tools/x86dis.py ../work/SR2_unp.
 ## Layout (S4.1 skeleton)
 
 ```
-src/main.c        port args (--game-dir, --scale, --fullscreen, --check, --run-ms), mem_load_exe(),
+src/main.c        port args (--game-dir, --scale, --fullscreen, --check, --run-ms, --keys), mem_load_exe(),
                   host_init(), ega_init(), game_main()
 src/mem.h/.c      real-mode memory: unpacked SR.EXE image at segment 0x1000, DGROUP 0x4E08 (file 3E08)
 src/host.h/.c     SDL3 host, unchanged from SR1: window, PIT-rate tick, retrace clock, XT scan codes,
@@ -131,7 +131,8 @@ No enhancements (resolution, widescreen, new options): add an idea as a row to P
 The port's own additions are marked `PORT:` in the code. Larger ones:
 
 * Launcher (S5.6): `launcher/` is the SR1 port's wxWidgets launcher adapted to SR2 (copied, never edited there). It
-  starts `sr2port --game-dir D --scale N [--fullscreen] {c|e|v|h|t} {adlib|speaker} [nomouse] [demo] [nouemem]`.
+  starts `sr2port --game-dir D --scale N [--fullscreen] [--keys LIST] {c|e|v|h|t} {adlib|speaker} [nomouse] [demo]
+  [nouemem]`.
   The video switch is the original's (skips the video menu: CGA, Hercules and Tandy are listed but disabled, EGA runs as
   VGA). `adlib` / `speaker` are port switches (`platform/startup.c`, `/* PORT: launcher */`): they give the answer of the
   sound options menu (0 AdLib, 1 "Normal" = PC speaker, the value `modules.snd_init` gets) without showing the menu.
@@ -139,6 +140,16 @@ The port's own additions are marked `PORT:` in the code. Larger ones:
   when wxWidgets 3.2 is found; MSYS2: `pacman -S mingw-w64-x86_64-wxwidgets3.2-msw`; ON needs g++ via `-DCMAKE_CXX_COMPILER=g++`
   if the C++ compiler is not found). Output `Street Rod 2.exe` beside `sr2port.exe`; settings in `%APPDATA%\Street Rod 2\settings.ini`.
   `"Street Rod 2.exe" --print-command` prints the command line the saved settings would run and exits (no window).
+* Key bindings (`src/keymap.c`, the launcher's Game settings > Key bindings, `launcher/keys.cpp`; modelled on the Aces
+  of the Pacific port): `--keys name=code,...` lists the actions not on their default keys (XT make code, `0x100` = grey
+  key sent with E0, `0` = no key). Actions: `gas` (Up), `brake` (Down), `steer_left` (Left), `steer_right` (Right),
+  `shift` (Space), `shift_up` (A), `shift_down` (Z), `music` (M), `sound` (Ctrl). `host.c` `key_event` remaps the
+  physical key before the XT stream: a key bound to an action is sent as the action's default key, so the original code
+  sees its original keys; a key the game takes for the default key of a moved action is dropped (the game ignores E0, so
+  Up and keypad 8, or both Ctrl keys, are one key to it); every other key goes through. The driving actions are remapped
+  only while `race_isr` is the tick handler (`race_isr_enter` / `race_isr_leave` call `keymap_driving`), music and sound
+  everywhere except while a name is typed (`kbd_text_mode_on` / `off` call `keymap_typing`). Without `--keys` nothing is
+  remapped. `SR_KEYS` feeds the XT stream directly, past the bindings.
 * Developer traces: `SR_TRACE=s` prints every `status_print`, `SR_TRACE=t` every `drv_draw_text`, `SR_TRACE=1` the start-up choices;
   `SR_DEBUG_PROT=1` (with `SR_DEBUG_RACE`) shows the protection screen first, as the normal game does.
 * Bug fixed in S5.6: `gfx_screen_mode(3)` (1a21:1048) pushes the word at DS:4846 (`push [4846]`), a near pointer to the

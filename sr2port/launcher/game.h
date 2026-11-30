@@ -38,6 +38,7 @@ struct GameOptions {
     bool noUemem = false;   // the game's "nouemem" switch: no EMS/UMB parking of pictures
     int scale = 3;          // --scale: the window is 320x240 times this
     bool fullscreen = false;  // --fullscreen
+    wxString keys;          // --keys: the key bindings not on their default keys (keys::Argument), empty if none
 };
 
 // The arguments after the program name.

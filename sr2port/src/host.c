@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "keymap.h"   /* PORT: key bindings */
 #include "opl3.h"
 
 #define AUDIO_RATE 49716          /* PORT: the OPL2 sample rate (14.318 MHz / 288), so Nuked-OPL3 runs unresampled */
@@ -667,11 +668,19 @@ static void key_event(SDL_Scancode sc, bool down)
     }
     u16 x = xt_scan(sc);
     if (!x) return;
-    u8 seq[2];
-    int n = 0;
-    if (x & GREY) seq[n++] = 0xE0;
-    seq[n++] = (u8)(down ? (x & 0x7F) : (x & 0x7F) | 0x80);
-    feed(seq, n);
+    u16 keys[2];
+    int m = keymap_map(x, down, keys);              /* PORT: key bindings */
+    if (m < 0) {
+        keys[0] = (u16)(down ? x : x | 0x80);
+        m = 1;
+    }
+    for (int i = 0; i < m; i++) {
+        u8 seq[2];
+        int n = 0;
+        if (keys[i] & GREY) seq[n++] = 0xE0;
+        seq[n++] = (u8)(keys[i] & 0xFF);
+        feed(seq, n);
+    }
 }
 
 static void process_events(void)
@@ -695,6 +704,7 @@ static void process_events(void)
             key_event(ev.key.scancode, false);
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
+            keymap_focus_lost();                    /* PORT: key bindings */
             if (focus_lost_handler) focus_lost_handler();
             break;
         case SDL_EVENT_MOUSE_MOTION:

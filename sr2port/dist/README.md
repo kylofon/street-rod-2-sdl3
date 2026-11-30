@@ -1,4 +1,4 @@
-# Street Rod 2: The Next Generation, SDL3 port (v0.1.0)
+# Street Rod 2: The Next Generation, SDL3 port (v0.2.0)
 
 A native Windows (64-bit) port of *Street Rod 2: The Next Generation* by California Dreams (1991). It runs the
 game's own code, reimplemented in C with SDL3: the same screens, races, prices, timing and sound. It is not an
@@ -21,18 +21,20 @@ so it must be writable. You can keep the `Game` folder anywhere and choose it in
 
 1. Unzip the package into a folder of your choice (the zip has no folder of its own; keep all files together).
 2. Start **`Street Rod 2.exe`**, the launcher. Check that **Folder** shows your game folder and that **Play** is
-   enabled (a line under the folder says what is missing otherwise). Choose:
-   - **Graphics**: VGA (EGA is shown as VGA; CGA, Hercules and Tandy are not supported).
+   enabled (a line under the folder says what is missing otherwise). The **Game settings** menu opens a page in
+   the window's place for each of these (**Apply** keeps the choices, **Cancel** or Esc goes back without them):
+   - **Options**: the game's own switches: **Demo**, **No mouse**, **No upper memory**.
+   - **Graphics**: **Window size** (1 to 6 times 320 x 240), **Start in full screen**, and the video: VGA (EGA is
+     shown as VGA; CGA, Hercules and Tandy are not supported).
    - **Sound**: **AdLib** (the music and effects the game was written for) or **Normal** (the PC speaker, emulated).
-   - **Window size** (1 to 6 times 320 x 240), **Start in full screen**, and the game's own
-     switches: **Demo**, **No mouse**, **No upper memory**.
+   - **Key bindings** (below).
    Then press **Play**. The launcher remembers its settings in `%APPDATA%\Street Rod 2\settings.ini`.
 3. Without the launcher, run `sr2port.exe` from a command prompt in the package folder:
 
        sr2port.exe --game-dir Game v adlib
 
    `v` (VGA) and `adlib` (or `speaker`) skip the game's text menus. Without them the original menus appear.
-   Other options: `--scale N` (window size), `--fullscreen`.
+   Other options: `--scale N` (window size), `--fullscreen`, `--keys LIST` (the launcher's key bindings).
 
 ## Keys
 
@@ -49,7 +51,10 @@ so it must be writable. You can keep the `Game` folder anywhere and choose it in
 | Ctrl | sound on / off |
 | Alt+Enter | full screen / window |
 
-The launcher has a **Keys** page with the same list. The keys cannot be changed.
+The launcher's **Game settings > Key bindings** changes the driving keys (gas, brake, steer, shift, shift up / down)
+and the music and sound keys: click a key, press the new one, **Apply**. The driving keys change only while driving;
+in the garage and the menus the arrows and Space still move the pointer and click. Esc, Alt+Enter and the mouse keep
+their job.
 
 ## Differences from the original (PORT)
 
@@ -61,6 +66,8 @@ The game's logic, timing and numbers follow the original. These are the differen
   including its noise effects. Sound is mixed at 49716 Hz.
 - **PORT: graphics modes.** Only VGA is ported. EGA is shown as VGA. CGA, Hercules and Tandy are not supported.
 - **PORT: A / Z** shift up and down in races, in addition to the original keys.
+- **PORT: key bindings** (launcher, or `--keys`): the keys above can be changed. Without them the keys are the
+  original's.
 - **PORT: a few crash paths are guarded.** Where the original would divide by zero, read an uninitialised value or
   run past a table, the port stops at a sane value instead. Nothing a player can see in normal play should differ.
 - **PORT: the launcher** chooses the options above and then starts the game; the game's own menus are skipped

@@ -1,11 +1,14 @@
 /* Street Rod 2 SDL3 port - entry point.
  *
- * usage: sr2port [--game-dir DIR] [--scale N] [--fullscreen] [--check] [--run-ms N] [switches of SR.EXE]
+ * usage: sr2port [--game-dir DIR] [--scale N] [--fullscreen] [--check] [--run-ms N] [--keys LIST] [switches of SR.EXE]
  *   --game-dir    folder with the original game files (default: "Game" in the working directory)
  *   --scale       initial window scale: 320x240 times N (default 3)
  *   --fullscreen  start in full screen (Alt+Enter switches)
  *   --check       load and verify the original executable, print a summary and exit (no window)
  *   --run-ms N    developer aid: exit after N ms (headless snapshot runs)
+ *   --keys LIST   PORT: key bindings, "name=code,..." for the actions not on their default keys (the
+ *                 launcher's Game settings > Key bindings; keymap.c). A code is an XT make code, 0x100 =
+ *                 a grey key (E0 prefix), 0 = no key: "gas=0x11,brake=0x1F" drives with W / S.
  *   adlib | speaker  PORT (launcher): choose the sound card and skip the sound options menu
  *   the original's command-line switches are passed on as they are: 1, nomouse, demo, nouemem, e c v h t (force EGA / CGA / VGA / Hercules / Tandy: skips the video menu)
  */
@@ -18,12 +21,13 @@
 
 #include "game/game.h"
 #include "host.h"
+#include "keymap.h"
 #include "mem.h"
 #include "platform/ega.h"
 
 static int usage(const char *prog)
 {
-    fprintf(stderr, "usage: %s [--game-dir DIR] [--scale N] [--fullscreen] [--check] [--run-ms N] "
+    fprintf(stderr, "usage: %s [--game-dir DIR] [--scale N] [--fullscreen] [--check] [--run-ms N] [--keys LIST] "
                     "[1] [nomouse] [demo] [nouemem] [e|c|v|h|t]\n", prog);
     return 2;
 }
@@ -52,6 +56,10 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--game-dir") && v) { dir = v; i++; }
         else if (!strcmp(a, "--scale") && v) { scale = atoi(v); i++; }
         else if (!strcmp(a, "--run-ms") && v) { game_run_ms = atoi(v); i++; }
+        else if (!strcmp(a, "--keys") && v) {
+            if (!keymap_parse(v)) { fprintf(stderr, "bad --keys list: %s\n", v); return usage(argv[0]); }
+            i++;
+        }
         else if (!strcmp(a, "--fullscreen")) fullscreen = true;
         else if (!strcmp(a, "--check")) check = true;
         else if (a[0] == '-' && a[1] == '-') return usage(argv[0]);

@@ -1,6 +1,7 @@
 // game.cpp -- the files the game needs, the data disk, saved games and starting the game.
 #include "game.h"
 
+#include "keys.h"
 #include "settings.h"
 
 #include <wx/filename.h>
@@ -59,6 +60,10 @@ bool GraphicsSupported(Graphics g) { return g == Graphics::Ega || g == Graphics:
 std::vector<wxString> GameArguments(const GameOptions& o) {
     std::vector<wxString> args{"--game-dir", o.gameDir, "--scale", wxString::Format("%d", o.scale)};
     if (o.fullscreen) args.push_back("--fullscreen");
+    if (!o.keys.empty()) {
+        args.push_back("--keys");
+        args.push_back(o.keys);
+    }
     // The original's own command-line switches, passed on as the port receives them: the video switch
     // skips the video menu, and the port's adlib / speaker switch skips the sound options menu.
     switch (o.graphics) {
@@ -95,6 +100,7 @@ GameOptions OptionsFromSettings() {
     o.noUemem = settings::GetInt(SETTINGS_SECTION, "NoUemem", 0) != 0;
     o.scale = wxMax(1, wxMin(6, settings::GetInt(SETTINGS_SECTION, "Scale", 3)));
     o.fullscreen = settings::GetInt(SETTINGS_SECTION, "Fullscreen", 0) != 0;
+    o.keys = keys::Argument(keys::Load());
     return o;
 }
 

@@ -14,7 +14,7 @@
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/panel.h>
-#include <wx/settings.h>
+#include <wx/radiobut.h>
 #include <wx/simplebook.h>
 #include <wx/sizer.h>
 #include <wx/statbmp.h>
@@ -40,9 +40,15 @@ const char* const SUPPORT = "https://buymeacoffee.com/krzysztofkania";
 const char* const SECTION = SETTINGS_SECTION;
 
 const int MIN_SCALE = 1, MAX_SCALE = 6;
-const int ID_KEYS = wxID_HIGHEST + 1, ID_ABOUT = wxID_HIGHEST + 2;
-// The book's pages.
-const int PAGE_MAIN = 0, PAGE_KEYS = 1;
+// The Game settings items, in the menu's order, and the book's page each one opens.
+const int ID_OPTIONS = wxID_HIGHEST + 1, ID_GRAPHICS = wxID_HIGHEST + 2, ID_SOUND = wxID_HIGHEST + 3,
+          ID_KEY_BINDINGS = wxID_HIGHEST + 4, ID_ABOUT = wxID_HIGHEST + 5;
+const int PAGE_MAIN = 0, PAGE_OPTIONS = 1, PAGE_GRAPHICS = 2, PAGE_SOUND = 3, PAGE_KEYS = 4;
+const int SETTINGS_ITEMS[] = {ID_OPTIONS, ID_GRAPHICS, ID_SOUND, ID_KEY_BINDINGS};
+// The window's client width in DIP: every page, or the wide one for a page that can't fit in it.
+const int PAGE_WIDTH = 520, WIDE_PAGE_WIDTH = 780;
+// The status line wraps at this width (DIP): the page less the margins, the box and the warning icon.
+const int STATUS_WIDTH = 440;
 
 #ifdef __WXMSW__
 HRESULT CALLBACK AboutCallback(HWND hwnd, UINT msg, WPARAM, LPARAM lp, LONG_PTR) {
@@ -60,10 +66,11 @@ void AddLink(wxWindow* parent, wxSizer* sizer, const wxString& label, const wxSt
 }
 #endif
 
-wxStaticText* GreyText(wxWindow* parent, const wxString& text = wxEmptyString) {
-    auto* label = new wxStaticText(parent, wxID_ANY, text);
-    label->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
-    return label;
+// The blue (i) with `text` as its tooltip, in place of a note on the page.
+wxStaticBitmap* InfoIcon(wxWindow* parent, const wxString& text) {
+    auto* icon = new wxStaticBitmap(parent, wxID_ANY, wxArtProvider::GetBitmapBundle(wxART_INFORMATION, wxART_MENU));
+    icon->SetToolTip(text);
+    return icon;
 }
 
 // A label, a text field and a Browse button in a row of a two-column grid.
@@ -92,11 +99,16 @@ LauncherFrame::LauncherFrame()
     SetIcons(AppIcons());
     topmost_ = settings::GetInt("Preferences", "AlwaysOnTop", 0) != 0;
     if (topmost_) SetWindowStyleFlag(GetWindowStyleFlag() | wxSTAY_ON_TOP);
+    bindings_ = keys::Load();
+    edited_ = bindings_;
 
-    // The launcher and, in its place while it is open, the Keys page (PAGE_*).
+    // The launcher and, in its place while one is open, the Game settings pages (PAGE_*).
     book_ = new wxSimplebook(this);
     book_->AddPage(CreateMainPage(book_), "Game");
-    book_->AddPage(CreateKeysPage(book_), "Keys");
+    book_->AddPage(CreateOptionsPage(book_), "Options");
+    book_->AddPage(CreateGraphicsPage(book_), "Graphics");
+    book_->AddPage(CreateSoundPage(book_), "Sound");
+    book_->AddPage(CreateKeysPage(book_), "Key bindings");
     auto* all = new wxBoxSizer(wxVERTICAL);
     all->Add(book_, 1, wxEXPAND);
     SetSizer(all);
@@ -108,13 +120,8 @@ LauncherFrame::LauncherFrame()
     const wxString program = settings::GetString(SECTION, "Program", "");
     folder_->ChangeValue(dir.empty() ? DefaultGameDir() : dir);
     program_->ChangeValue(program.empty() ? DefaultProgram() : program);
-    graphics_->SetSelection(static_cast<int>(saved.graphics));
-    sound_->SetSelection(saved.sound == Sound::Normal ? 1 : 0);
-    demo_->SetValue(saved.demo);
-    noMouse_->SetValue(saved.noMouse);
-    noUemem_->SetValue(saved.noUemem);
-    scale_->SetSelection(saved.scale - MIN_SCALE);
-    fullscreen_->SetValue(saved.fullscreen);
+    ShowOptions(saved);
+    ShowEditedKeys();
     loading_ = false;
     UpdateState();
 
@@ -123,13 +130,15 @@ LauncherFrame::LauncherFrame()
         event.Skip();
     });
     Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent&) {
+        // A page left open is cancelled: only applied settings are kept.
+        if (book_->GetSelection() != PAGE_MAIN) ShowOptions(before_);
         Save();
         Destroy();
     });
-    // Esc leaves the Keys page.
+    // Esc leaves a settings page as Cancel does.
     Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) {
-        if (event.GetKeyCode() == WXK_ESCAPE && book_->GetSelection() == PAGE_KEYS)
-            CloseKeys();
+        if (event.GetKeyCode() == WXK_ESCAPE && book_->GetSelection() != PAGE_MAIN)
+            ClosePage(false);
         else
             event.Skip();
     });
@@ -150,7 +159,9 @@ wxWindow* LauncherFrame::CreateMainPage(wxWindow* parent) {
     wxButton* browseFolder = nullptr;
     wxButton* browseProgram = nullptr;
     folder_ = PathRow(fb, filesGrid, "&Folder:",
-                      "The folder with the original game's files (SR.EXE, LIB1, LIB2, LIB3 and SR2_DATA).",
+                      "The folder with the original game's files (SR.EXE, LIB1, LIB2, LIB3 and SR2_DATA). "
+                      "The game saves its games (HOTROD0..14.SAV) in this folder, so it must be writable "
+                      "(not under Program Files).",
                       &browseFolder);
     program_ = PathRow(fb, filesGrid, "&Program:", "sr2port, the game.", &browseProgram);
     auto* statusRow = new wxBoxSizer(wxHORIZONTAL);
@@ -159,10 +170,7 @@ wxWindow* LauncherFrame::CreateMainPage(wxWindow* parent) {
     statusRow->Add(statusIcon_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, small);
     statusRow->Add(statusNote_, 1, wxALIGN_CENTER_VERTICAL);
     filesBox->Add(filesGrid, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
-    filesBox->Add(statusRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
-    filesBox->Add(GreyText(fb, "The game saves its games (HOTROD0..14.SAV) in this folder,\n"
-                               "so it must be writable (not under Program Files)."),
-                  0, wxALL, gap);
+    filesBox->Add(statusRow, 0, wxEXPAND | wxALL, gap);
     folder_->Bind(wxEVT_TEXT, [this](wxCommandEvent&) {
         if (!loading_) UpdateState();
     });
@@ -171,50 +179,6 @@ wxWindow* LauncherFrame::CreateMainPage(wxWindow* parent) {
     });
     browseFolder->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { BrowseFolder(); });
     browseProgram->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { BrowseProgram(); });
-
-    // Graphics and sound: the original's video menu and sound options menu, answered here so that
-    // sr2port skips both text screens. CGA, Hercules and Tandy are listed as in the original but greyed
-    // out: the port has no driver for them; EGA runs through the same driver as VGA.
-    auto* startBox = new wxStaticBoxSizer(wxHORIZONTAL, page, "Graphics and sound");
-    wxWindow* sb = startBox->GetStaticBox();
-    wxArrayString gfx;
-    gfx.Add("&CGA (not supported by the port)");
-    gfx.Add("&EGA (shown as VGA)");
-    gfx.Add("&VGA");
-    gfx.Add("&Hercules (not supported by the port)");
-    gfx.Add("&Tandy (not supported by the port)");
-    graphics_ = new wxRadioBox(sb, wxID_ANY, "Video", wxDefaultPosition, wxDefaultSize, gfx, 1, wxRA_SPECIFY_COLS);
-    for (int n = 0; n < 5; ++n) graphics_->Enable(n, GraphicsSupported(static_cast<Graphics>(n)));
-    graphics_->SetToolTip("The original's video menu. The port draws the VGA 16-colour screen.");
-    wxArrayString snd;
-    snd.Add("&AdLib (music and effects)");
-    snd.Add("&Normal (PC speaker)");
-    sound_ = new wxRadioBox(sb, wxID_ANY, "Sound", wxDefaultPosition, wxDefaultSize, snd, 1, wxRA_SPECIFY_COLS);
-    sound_->SetToolTip("The original's sound options menu: AdLib (emulated) or the PC speaker.");
-    startBox->Add(graphics_, 1, wxEXPAND | wxALL, gap);
-    startBox->Add(sound_, 1, wxEXPAND | wxTOP | wxRIGHT | wxBOTTOM, gap);
-
-    // Options: the window, and the game's own switches
-    auto* optionsBox = new wxStaticBoxSizer(wxVERTICAL, page, "Options");
-    wxWindow* ob = optionsBox->GetStaticBox();
-    auto* grid = new wxFlexGridSizer(2, gap, gap);
-    grid->Add(new wxStaticText(ob, wxID_ANY, "&Window size:"), 0, wxALIGN_CENTER_VERTICAL);
-    scale_ = new wxChoice(ob, wxID_ANY);
-    for (int s = MIN_SCALE; s <= MAX_SCALE; ++s) scale_->Append(wxString::Format(L"%d × %d", 320 * s, 240 * s));
-    scale_->SetToolTip("The window's size when the game starts. Alt+Enter switches to full screen.");
-    grid->Add(scale_, 0, wxALIGN_CENTER_VERTICAL);
-    optionsBox->Add(grid, 0, wxLEFT | wxRIGHT | wxTOP, gap);
-    fullscreen_ = new wxCheckBox(ob, wxID_ANY, "Start in f&ull screen (Alt+Enter switches)");
-    optionsBox->Add(fullscreen_, 0, wxLEFT | wxRIGHT | wxTOP, gap);
-    demo_ = new wxCheckBox(ob, wxID_ANY, "&Demo: the game plays itself (Esc ends it)");
-    demo_->SetToolTip("The original's \"demo\" switch: a self-running game.");
-    noMouse_ = new wxCheckBox(ob, wxID_ANY, "No &mouse (keyboard and joystick only)");
-    noMouse_->SetToolTip("The original's \"nomouse\" switch.");
-    noUemem_ = new wxCheckBox(ob, wxID_ANY, "No &upper memory (nouemem)");
-    noUemem_->SetToolTip("The original's \"nouemem\" switch: the pictures aren't parked in upper/expanded memory.");
-    optionsBox->Add(demo_, 0, wxLEFT | wxRIGHT | wxTOP, gap);
-    optionsBox->Add(noMouse_, 0, wxLEFT | wxRIGHT | wxTOP, gap);
-    optionsBox->Add(noUemem_, 0, wxALL, gap);
 
     // Buttons
     auto* buttons = new wxBoxSizer(wxHORIZONTAL);
@@ -228,11 +192,131 @@ wxWindow* LauncherFrame::CreateMainPage(wxWindow* parent) {
     close->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Close(); });
 
     auto* all = new wxBoxSizer(wxVERTICAL);
-    all->Add(filesBox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
-    all->Add(startBox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
-    all->Add(optionsBox, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    all->Add(filesBox, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
     all->Add(buttons, 0, wxEXPAND | wxALL, margin);
     page->SetSizer(all);
+    return page;
+}
+
+// A Game settings page around `body`, then [Default] Apply / Cancel. Only a page of several sections has a
+// bold heading (`title`, empty for none), with an (i) after it whose tooltip is `info`; on a page without one
+// the body starts at the top margin.
+void LauncherFrame::SetPageSizer(wxWindow* page, const wxString& title, const wxString& info, wxSizer* body,
+                                 wxButton* defaults) {
+    const int margin = FromDIP(12), gap = FromDIP(8);
+
+    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+    auto* apply = new wxButton(page, wxID_APPLY, "&Apply");
+    apply->SetToolTip("Keep these settings and go back.");
+    auto* cancel = new wxButton(page, wxID_CANCEL, "Cancel");
+    cancel->SetToolTip("Go back without changing them (Esc).");
+    if (defaults) buttons->Add(defaults);
+    buttons->AddStretchSpacer();
+    buttons->Add(apply, 0, wxRIGHT, gap);
+    buttons->Add(cancel);
+    apply->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ClosePage(true); });
+    cancel->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ClosePage(false); });
+
+    auto* all = new wxBoxSizer(wxVERTICAL);
+    if (!title.empty()) {
+        auto* headingRow = new wxBoxSizer(wxHORIZONTAL);
+        auto* heading = new wxStaticText(page, wxID_ANY, title);
+        heading->SetFont(GetFont().Bold().Scaled(1.2f));
+        headingRow->Add(heading, 0, wxALIGN_CENTER_VERTICAL);
+        if (!info.empty()) headingRow->Add(InfoIcon(page, info), 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(6));
+        all->Add(headingRow, 0, wxLEFT | wxRIGHT | wxTOP, margin);
+    }
+    all->Add(body, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    all->Add(buttons, 0, wxEXPAND | wxALL, margin);
+    page->SetSizer(all);
+}
+
+wxWindow* LauncherFrame::CreateOptionsPage(wxWindow* parent) {
+    auto* page = new wxPanel(parent);
+    const int gap = FromDIP(8);
+
+    auto* body = new wxBoxSizer(wxVERTICAL);
+    demo_ = new wxCheckBox(page, wxID_ANY, "&Demo: the game plays itself (Esc ends it)");
+    demo_->SetToolTip("The original's \"demo\" switch: a self-running game.");
+    noMouse_ = new wxCheckBox(page, wxID_ANY, "No &mouse (keyboard and joystick only)");
+    noMouse_->SetToolTip("The original's \"nomouse\" switch.");
+    noUemem_ = new wxCheckBox(page, wxID_ANY, "No &upper memory (nouemem)");
+    noUemem_->SetToolTip("The original's \"nouemem\" switch: the pictures aren't parked in upper/expanded memory.");
+    body->Add(demo_);
+    body->Add(noMouse_, 0, wxTOP, gap);
+    body->Add(noUemem_, 0, wxTOP, gap);
+
+    // One section: no heading. That these are the original's switches each tooltip says.
+    SetPageSizer(page, wxEmptyString, wxEmptyString, body);
+    return page;
+}
+
+// The game's window and the original's video menu.
+wxWindow* LauncherFrame::CreateGraphicsPage(wxWindow* parent) {
+    auto* page = new wxPanel(parent);
+    const int gap = FromDIP(8);
+
+    // The game's window.
+    auto* windowBox = new wxStaticBoxSizer(wxVERTICAL, page, "Window");
+    wxWindow* wb = windowBox->GetStaticBox();
+    auto* grid = new wxFlexGridSizer(2, gap, gap);
+    grid->Add(new wxStaticText(wb, wxID_ANY, "&Window size:"), 0, wxALIGN_CENTER_VERTICAL);
+    scale_ = new wxChoice(wb, wxID_ANY);
+    for (int s = MIN_SCALE; s <= MAX_SCALE; ++s) scale_->Append(wxString::Format(L"%d × %d", 320 * s, 240 * s));
+    scale_->SetToolTip("The window's size when the game starts. Alt+Enter switches to full screen.");
+    grid->Add(scale_, 0, wxEXPAND);
+    fullscreen_ = new wxCheckBox(wb, wxID_ANY, "Start in f&ull screen (Alt+Enter switches)");
+    windowBox->Add(grid, 0, wxLEFT | wxRIGHT | wxTOP, gap);
+    windowBox->Add(fullscreen_, 0, wxALL, gap);
+    auto* body = new wxBoxSizer(wxVERTICAL);
+    body->Add(windowBox, 0, wxEXPAND);
+
+    // The original's video menu, answered here so that sr2port skips its text screen. CGA, Hercules and
+    // Tandy are listed as in the original but greyed out (so without mnemonics): the port has no driver for
+    // them; EGA runs through the same driver as VGA.
+    wxArrayString gfx;
+    gfx.Add("CGA (not supported by the port)");
+    gfx.Add("&EGA (shown as VGA)");
+    gfx.Add("&VGA");
+    gfx.Add("Hercules (not supported by the port)");
+    gfx.Add("Tandy (not supported by the port)");
+    graphics_ = new wxRadioBox(page, wxID_ANY, "Video", wxDefaultPosition, wxDefaultSize, gfx, 1, wxRA_SPECIFY_COLS);
+    for (int n = 0; n < 5; ++n) graphics_->Enable(n, GraphicsSupported(static_cast<Graphics>(n)));
+    graphics_->SetToolTip("The original's video menu. The port draws the VGA 16-colour screen.");
+    body->Add(graphics_, 0, wxEXPAND | wxTOP, gap);
+
+    // Two boxes (Window, Video): the heading, with the page's (i).
+    SetPageSizer(page, "Graphics",
+                 "The game's window, and the original's video menu (answered here so the game skips it).", body);
+    return page;
+}
+
+wxWindow* LauncherFrame::CreateSoundPage(wxWindow* parent) {
+    auto* page = new wxPanel(parent);
+
+    const int gap = FromDIP(8);
+
+    // The original's sound options menu, answered here so that sr2port skips its text screen. Radio buttons
+    // in a box rather than a wxRadioBox, so that the page's (i) can end the first row.
+    auto* box = new wxStaticBoxSizer(wxVERTICAL, page, "Sound");
+    wxWindow* sb = box->GetStaticBox();
+    const wxString tip = "The original's sound options menu: AdLib (emulated) or the PC speaker.";
+    adlib_ = new wxRadioButton(sb, wxID_ANY, "Ad&Lib (music and effects)", wxDefaultPosition, wxDefaultSize,
+                               wxRB_GROUP);  // &A is Apply's
+    adlib_->SetToolTip(tip);
+    speaker_ = new wxRadioButton(sb, wxID_ANY, "&Normal (PC speaker)");
+    speaker_->SetToolTip(tip);
+    auto* first = new wxBoxSizer(wxHORIZONTAL);
+    first->Add(adlib_, 0, wxALIGN_CENTER_VERTICAL);
+    first->Add(InfoIcon(sb, "The original's sound options menu, answered here so the game skips it."), 0,
+               wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(6));
+    box->Add(first, 0, wxLEFT | wxRIGHT | wxTOP, gap);
+    box->Add(speaker_, 0, wxALL, gap);
+    auto* body = new wxBoxSizer(wxVERTICAL);
+    body->Add(box, 0, wxEXPAND);
+
+    // One box: no heading.
+    SetPageSizer(page, wxEmptyString, wxEmptyString, body);
     return page;
 }
 
@@ -240,47 +324,68 @@ wxWindow* LauncherFrame::CreateKeysPage(wxWindow* parent) {
     auto* page = new wxPanel(parent);
     const int margin = FromDIP(12), gap = FromDIP(8), small = FromDIP(4);
 
-    auto* heading = new wxStaticText(page, wxID_ANY, "Keys in the game");
-    heading->SetFont(GetFont().Bold().Scaled(1.2f));
-    auto* intro = GreyText(page, "A reminder; the game's keys can't be changed.");
-
-    auto* keysBox = new wxStaticBoxSizer(wxVERTICAL, page, "Keys");
-    wxWindow* kb = keysBox->GetStaticBox();
-    auto* keys = new wxFlexGridSizer(2, small, FromDIP(16));
-    const char* const KEYS[][2] = {
-        {"Mouse", "point and click (the game draws its own pointer)"},
-        {"Arrows / keypad", "move the pointer"},
-        {"Space  Ins  keypad 0", "click"},
-        {"", ""},
-        {"Races:", ""},
-        {"Up  Down", "gas, brake"},
-        {"Left  Right", "steer"},
-        {"Space  Ins", "shift (down when braking, else up)"},
-        {"", ""},
-        {"Esc", "skip the drive through town; end the demo"},
-        {"M", "music on / off"},
-        {"Ctrl", "sound on / off"},
-        {"Alt+Enter", "full screen"},
-    };
-    for (const auto& k : KEYS) {
-        keys->Add(new wxStaticText(kb, wxID_ANY, k[0]));
-        keys->Add(GreyText(kb, k[1]));
+    // A box per group with a label and a key button per action. Game shares its column with the keys
+    // that can't be changed.
+    wxStaticBoxSizer* boxes[keys::GROUP_COUNT];
+    wxFlexGridSizer* grids[keys::GROUP_COUNT];
+    for (int g = 0; g < keys::GROUP_COUNT; ++g) {
+        boxes[g] = new wxStaticBoxSizer(wxVERTICAL, page, keys::GROUP_TITLES[g]);
+        grids[g] = new wxFlexGridSizer(2, small, gap);
+        grids[g]->AddGrowableCol(1);
+        boxes[g]->Add(grids[g], 0, wxEXPAND | wxALL, gap);
     }
-    keysBox->Add(keys, 0, wxALL, gap);
+    for (int i = 0; i < keys::ACTION_COUNT; ++i) {
+        const keys::Action& a = keys::ACTIONS[i];
+        wxWindow* box = boxes[a.group]->GetStaticBox();
+        grids[a.group]->Add(new wxStaticText(box, wxID_ANY, a.label), 0, wxALIGN_CENTER_VERTICAL);
+        auto* button = new wxButton(box, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(100), -1));
+        button->Bind(wxEVT_BUTTON, [this, i](wxCommandEvent&) { ChangeKey(i); });
+        grids[a.group]->Add(button, 0, wxEXPAND);
+        keyButtons_.push_back(button);
+    }
+    auto* fixedBox = new wxStaticBoxSizer(wxVERTICAL, page, "Keys that keep their job");
+    wxWindow* xb = fixedBox->GetStaticBox();
+    auto* fixedGrid = new wxFlexGridSizer(2, small, FromDIP(16));
+    std::vector<wxStaticText*> whats;
+    int keysWidth = 0;
+    const auto fixedRow = [&](const wxString& keyText, const wxString& what) {
+        auto* keyLabel = new wxStaticText(xb, wxID_ANY, keyText);
+        keysWidth = wxMax(keysWidth, keyLabel->GetBestSize().x);
+        fixedGrid->Add(keyLabel);
+        whats.push_back(new wxStaticText(xb, wxID_ANY, what));
+        fixedGrid->Add(whats.back());
+    };
+    for (int i = 0; i < keys::FIXED_COUNT; ++i) fixedRow(keys::FIXED[i].keys, keys::FIXED[i].what);
+    fixedRow("Gamepad", "stick or D-pad steers, gas and brake; A clicks and shifts");
+    // The descriptions wrap to what is left of the column (half the wide page) beside the keys, with a gap to
+    // spare for the box's frame.
+    int boxTop = 0, boxSide = 0;
+    fixedBox->GetStaticBox()->GetBordersForSizer(&boxTop, &boxSide);
+    const int column = (FromDIP(WIDE_PAGE_WIDTH) - 3 * margin) / 2;
+    for (wxStaticText* what : whats) what->Wrap(column - 2 * boxSide - 3 * gap - keysWidth - FromDIP(16));
+    fixedBox->Add(fixedGrid, 0, wxALL, gap);
 
-    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-    auto* back = new wxButton(page, wxID_OK, "&Back");
-    back->SetDefault();
-    buttons->AddStretchSpacer();
-    buttons->Add(back);
-    back->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { CloseKeys(); });
+    auto* left = new wxBoxSizer(wxVERTICAL);
+    left->Add(boxes[keys::DRIVING], 0, wxEXPAND);
+    left->Add(boxes[keys::GAME], 0, wxEXPAND | wxTOP, margin);
+    auto* columns = new wxBoxSizer(wxHORIZONTAL);
+    columns->Add(left, 1, wxEXPAND);  // the columns share the page's width
+    columns->Add(fixedBox, 1, wxEXPAND | wxLEFT, margin);
 
-    auto* all = new wxBoxSizer(wxVERTICAL);
-    all->Add(heading, 0, wxLEFT | wxRIGHT | wxTOP, margin);
-    all->Add(intro, 0, wxLEFT | wxRIGHT | wxTOP, small);
-    all->Add(keysBox, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
-    all->Add(buttons, 0, wxEXPAND | wxALL, margin);
-    page->SetSizer(all);
+    auto* defaults = new wxButton(page, wxID_ANY, "&Default");
+    defaults->SetToolTip("Put every key back as the game has it.");
+    defaults->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        edited_ = keys::Defaults();
+        ShowEditedKeys();
+    });
+
+    SetPageSizer(page, "Key bindings",
+                 "Click a key to change it. Keys are the keyboard's places, whatever its layout. "
+                 "The driving keys change only while driving: in the garage and the menus the "
+                 "arrows and Space still move the pointer and click.",
+                 columns, defaults);
+    page->FindWindow(wxID_APPLY)->SetToolTip("Keep these keys and go back.");
+    page->FindWindow(wxID_CANCEL)->SetToolTip("Go back without changing the keys (Esc).");
     return page;
 }
 
@@ -290,7 +395,10 @@ void LauncherFrame::CreateMenus() {
     file->AppendSeparator();
     file->Append(wxID_EXIT, "E&xit\tAlt+F4");
     auto* settingsMenu = new wxMenu;
-    settingsMenu->Append(ID_KEYS, wxString::FromUTF8("&Keys in the game…"));
+    settingsMenu->Append(ID_OPTIONS, wxString::FromUTF8("&Options…"));
+    settingsMenu->Append(ID_GRAPHICS, wxString::FromUTF8("&Graphics…"));
+    settingsMenu->Append(ID_SOUND, wxString::FromUTF8("&Sound…"));
+    settingsMenu->Append(ID_KEY_BINDINGS, wxString::FromUTF8("&Key bindings…"));
 
     auto* bar = new wxMenuBar;
     bar->Append(file, "&File");
@@ -311,7 +419,10 @@ void LauncherFrame::CreateMenus() {
 
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { Close(); }, wxID_EXIT);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { Preferences(); }, wxID_PREFERENCES);
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenKeys(); }, ID_KEYS);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenPage(PAGE_OPTIONS); }, ID_OPTIONS);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenPage(PAGE_GRAPHICS); }, ID_GRAPHICS);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenPage(PAGE_SOUND); }, ID_SOUND);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenPage(PAGE_KEYS); }, ID_KEY_BINDINGS);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { About(); }, ID_ABOUT);
 }
 
@@ -325,22 +436,87 @@ WXLRESULT LauncherFrame::MSWWindowProc(WXUINT msg, WXWPARAM wParam, WXLPARAM lPa
 }
 #endif
 
-void LauncherFrame::FitPage() { SetClientSize(book_->GetCurrentPage()->GetBestSize()); }
-
-void LauncherFrame::OpenKeys() {
-    if (book_->GetSelection() == PAGE_KEYS) return;
-    book_->ChangeSelection(PAGE_KEYS);
-    FitPage();
-    GetMenuBar()->Enable(ID_KEYS, false);
-    SetDefaultItem(book_->GetPage(PAGE_KEYS)->FindWindow(wxID_OK));
+// The client width for `page`: PAGE_WIDTH, or WIDE_PAGE_WIDTH for a page that can't fit in it (wider still
+// only if even that is too narrow). Every page shows the same width; only the height follows the page.
+int LauncherFrame::FitWidth(wxWindow* page) const {
+    const int best = page->GetBestSize().x;
+    return best <= FromDIP(PAGE_WIDTH) ? FromDIP(PAGE_WIDTH) : wxMax(best, FromDIP(WIDE_PAGE_WIDTH));
 }
 
-void LauncherFrame::CloseKeys() {
+void LauncherFrame::FitPage() {
+    wxWindow* page = book_->GetCurrentPage();
+    SetClientSize(FitWidth(page), page->GetBestSize().y);
+}
+
+void LauncherFrame::ShowEditedKeys() {
+    for (int i = 0; i < keys::ACTION_COUNT; ++i) {
+        const wxString name = keys::Name(edited_[i]);
+        // Buttons treat '&' as a mnemonic marker.
+        wxString label = name;
+        label.Replace("&", "&&");
+        keyButtons_[i]->SetLabel(label);
+        keyButtons_[i]->SetToolTip(wxString::Format("%s: %s. Click to change it.", keys::ACTIONS[i].label, name));
+        // A key that differs from the game's own stands out.
+        wxFont font = keyButtons_[i]->GetParent()->GetFont();
+        if (edited_[i] != keys::ACTIONS[i].def) font.MakeBold();
+        keyButtons_[i]->SetFont(font);
+    }
+    book_->GetPage(PAGE_KEYS)->Layout();
+}
+
+void LauncherFrame::OpenPage(int page) {
+    if (book_->GetSelection() != PAGE_MAIN) return;
+    before_ = EditedOptions();  // Cancel goes back to these
+    if (page == PAGE_KEYS) {
+        edited_ = bindings_;
+        ShowEditedKeys();
+    }
+    book_->ChangeSelection(page);
+    FitPage();
+    for (int id : SETTINGS_ITEMS) GetMenuBar()->Enable(id, false);
+    SetDefaultItem(book_->GetPage(page)->FindWindow(wxID_APPLY));
+    wxWindow* first = page == PAGE_OPTIONS    ? static_cast<wxWindow*>(demo_)
+                      : page == PAGE_GRAPHICS ? static_cast<wxWindow*>(scale_)
+                      : page == PAGE_SOUND    ? static_cast<wxWindow*>(speaker_->GetValue() ? speaker_ : adlib_)
+                                              : static_cast<wxWindow*>(keyButtons_.front());
+    first->SetFocus();
+}
+
+void LauncherFrame::ClosePage(bool apply) {
+    const int page = book_->GetSelection();
+    if (page == PAGE_MAIN) return;
+    if (!apply) {
+        ShowOptions(before_);
+    } else {
+        if (page == PAGE_KEYS) {
+            bindings_ = edited_;
+            keys::Save(bindings_);
+        }
+        Save();
+    }
     book_->ChangeSelection(PAGE_MAIN);
     FitPage();
-    GetMenuBar()->Enable(ID_KEYS, true);
+    for (int id : SETTINGS_ITEMS) GetMenuBar()->Enable(id, true);
     SetDefaultItem(play_);
     play_->SetFocus();
+}
+
+void LauncherFrame::ChangeKey(int action) {
+    const wxString label = keys::ACTIONS[action].label;
+    const int key = keys::AskKey(this, label);
+    if (key < 0 || key == edited_[action]) return;
+    if (key != 0) {
+        for (int other = 0; other < keys::ACTION_COUNT; ++other) {
+            if (other == action || edited_[other] != key) continue;
+            const wxString question = wxString::Format(
+                "%s is already the key for %s.\n\nUse it for %s instead? %s will have no key.", keys::Name(key),
+                keys::ACTIONS[other].label, label, keys::ACTIONS[other].label);
+            if (wxMessageBox(question, "Key bindings", wxYES_NO | wxICON_QUESTION, this) != wxYES) return;
+            edited_[other] = 0;
+        }
+    }
+    edited_[action] = key;
+    ShowEditedKeys();
 }
 
 void LauncherFrame::Preferences() {
@@ -383,8 +559,10 @@ void LauncherFrame::UpdateState() {
     const bool ok = haveProgram && game_.missing.empty();
     statusIcon_->Show(!ok);
     statusNote_->SetLabel(note);
+    statusNote_->Wrap(FromDIP(STATUS_WIDTH));  // a long one wraps instead of widening the window
     play_->Enable(ok);
     play_->GetParent()->Layout();
+    if (book_->GetSelection() == PAGE_MAIN) FitPage();
 }
 
 void LauncherFrame::BrowseFolder() {
@@ -405,18 +583,34 @@ void LauncherFrame::BrowseProgram() {
     if (dialog.ShowModal() == wxID_OK) program_->SetValue(dialog.GetPath());  // raises wxEVT_TEXT
 }
 
+GameOptions LauncherFrame::EditedOptions() const {
+    GameOptions o;
+    o.program = wxFileName(program_->GetValue()).GetFullPath();
+    o.gameDir = wxFileName(folder_->GetValue()).GetFullPath();
+    o.graphics = static_cast<Graphics>(graphics_->GetSelection());
+    o.sound = speaker_->GetValue() ? Sound::Normal : Sound::AdLib;
+    o.demo = demo_->GetValue();
+    o.noMouse = noMouse_->GetValue();
+    o.noUemem = noUemem_->GetValue();
+    o.scale = scale_->GetSelection() + MIN_SCALE;
+    o.fullscreen = fullscreen_->GetValue();
+    o.keys = keys::Argument(bindings_);
+    return o;
+}
+
+void LauncherFrame::ShowOptions(const GameOptions& o) {
+    graphics_->SetSelection(static_cast<int>(o.graphics));
+    (o.sound == Sound::Normal ? speaker_ : adlib_)->SetValue(true);
+    demo_->SetValue(o.demo);
+    noMouse_->SetValue(o.noMouse);
+    noUemem_->SetValue(o.noUemem);
+    scale_->SetSelection(o.scale - MIN_SCALE);
+    fullscreen_->SetValue(o.fullscreen);
+}
+
 void LauncherFrame::Play() {
     Save();
-    GameOptions options;
-    options.program = wxFileName(program_->GetValue()).GetFullPath();
-    options.gameDir = wxFileName(folder_->GetValue()).GetFullPath();
-    options.graphics = static_cast<Graphics>(graphics_->GetSelection());
-    options.sound = sound_->GetSelection() == 1 ? Sound::Normal : Sound::AdLib;
-    options.demo = demo_->GetValue();
-    options.noMouse = noMouse_->GetValue();
-    options.noUemem = noUemem_->GetValue();
-    options.scale = scale_->GetSelection() + MIN_SCALE;
-    options.fullscreen = fullscreen_->GetValue();
+    const GameOptions options = EditedOptions();
     wxString error;
     if (!LaunchGame(options, error)) wxMessageBox(error, APP_TITLE, wxOK | wxICON_ERROR, this);
 }
@@ -429,7 +623,7 @@ void LauncherFrame::Save() {
     settings::SetString(SECTION, "Program",
                         wxFileName(program).SameAs(wxFileName(DefaultProgram())) ? wxString() : program);
     settings::SetInt(SECTION, "Graphics", graphics_->GetSelection());
-    settings::SetInt(SECTION, "Sound", sound_->GetSelection());
+    settings::SetInt(SECTION, "Sound", speaker_->GetValue() ? 1 : 0);
     settings::SetInt(SECTION, "Demo", demo_->GetValue() ? 1 : 0);
     settings::SetInt(SECTION, "NoMouse", noMouse_->GetValue() ? 1 : 0);
     settings::SetInt(SECTION, "NoUemem", noUemem_->GetValue() ? 1 : 0);

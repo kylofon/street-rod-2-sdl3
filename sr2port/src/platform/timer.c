@@ -11,6 +11,7 @@
 #include <stdlib.h>
 
 #include "host.h"
+#include "keymap.h"   /* PORT: key bindings */
 #include "modules.h"
 #include "platform/video.h"
 #include "sound/sound.h"
@@ -123,6 +124,7 @@ s16 sign(s16 v)
  * the race module of SR2 (S5.3); kept here with the ISRs as in the SR1 port. */
 void race_isr_enter(void)
 {
+    keymap_driving(true);                         /* PORT: key bindings: the driving keys */
     snd_int8_set(race_isr);                       /* _dos_setvect(8, 0001:2622); with AdLib music: the chained ISR */
     if (DSW(DS_demo) == 0 && DSB(DS_mouse_present)) {
         mouse_poll();
@@ -141,6 +143,7 @@ void race_isr_enter(void)
 
 void race_isr_leave(void)
 {
+    keymap_driving(false);                        /* PORT: key bindings */
     snd_int8_set(timer_isr);                      /* _dos_setvect(8, 0001:2246) */
     modules.snd_race_leave();
     if (DSW(DS_demo) == 0 && DSB(DS_mouse_present)) {

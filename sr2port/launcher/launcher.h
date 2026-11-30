@@ -1,16 +1,22 @@
-// launcher.h -- the launcher window: choose the game folder, the graphics and the sound, the game's own
-// switches and the window options, then Play.
+// launcher.h -- the launcher window: choose the game folder, then Play. The Game settings menu shows, in
+// the window's place, a page each for the original's own switches, the graphics (the game's window and the
+// video menu), the sound, and the game's keys.
 #pragma once
 
 #include <wx/frame.h>
 
+#include <vector>
+
 #include "game.h"
+#include "keys.h"
 
 class wxButton;
 class wxCheckBox;
 class wxChoice;
 class wxRadioBox;
+class wxRadioButton;
 class wxSimplebook;
+class wxSizer;
 class wxStaticBitmap;
 class wxStaticText;
 class wxTextCtrl;
@@ -23,20 +29,34 @@ public:
 
 private:
     wxWindow* CreateMainPage(wxWindow* parent);
+    wxWindow* CreateOptionsPage(wxWindow* parent);
+    wxWindow* CreateGraphicsPage(wxWindow* parent);
+    wxWindow* CreateSoundPage(wxWindow* parent);
     wxWindow* CreateKeysPage(wxWindow* parent);
+    void SetPageSizer(wxWindow* page, const wxString& title, const wxString& info, wxSizer* body,
+                      wxButton* defaults = nullptr);
     void CreateMenus();
 #ifdef __WXMSW__
     WXLRESULT MSWWindowProc(WXUINT msg, WXWPARAM wParam, WXLPARAM lParam) override;
 #endif
+    // The window keeps one width (FitWidth) and takes the height of the page shown.
+    int FitWidth(wxWindow* page) const;
     void FitPage();
-    // The Keys page in place of the main one, and back.
-    void OpenKeys();
-    void CloseKeys();
+    // A Game settings page in place of the main one, and back: Apply keeps and saves its settings,
+    // Cancel puts back those it opened with.
+    void OpenPage(int page);
+    void ClosePage(bool apply);
+    // Key bindings: a new key for action i, the buttons from edited_.
+    void ChangeKey(int action);
+    void ShowEditedKeys();
     void Preferences();
     void SetTopmost(bool on);
 
     // Checks the folder and the program again and enables Play and the controls to match.
     void UpdateState();
+    // The options as the window shows them, and showing them.
+    GameOptions EditedOptions() const;
+    void ShowOptions(const GameOptions& o);
     void BrowseFolder();
     void BrowseProgram();
     void Play();
@@ -47,7 +67,8 @@ private:
     wxStaticBitmap* statusIcon_ = nullptr;
     wxStaticText* statusNote_ = nullptr;
     wxRadioBox* graphics_ = nullptr;   // the video menu's choices
-    wxRadioBox* sound_ = nullptr;      // the sound options menu's choices
+    wxRadioButton* adlib_ = nullptr;   // the sound options menu's choices
+    wxRadioButton* speaker_ = nullptr;
     wxCheckBox* demo_ = nullptr;
     wxCheckBox* noMouse_ = nullptr;
     wxCheckBox* noUemem_ = nullptr;
@@ -55,7 +76,13 @@ private:
     wxCheckBox* fullscreen_ = nullptr;
     wxButton* play_ = nullptr;
 
+    // The Key bindings page: one button per action.
+    std::vector<wxButton*> keyButtons_;
+    keys::Bindings bindings_;  // saved
+    keys::Bindings edited_;    // on the Key bindings page
+
     wxSimplebook* book_ = nullptr;
+    GameOptions before_;  // the options when the open page was opened
     bool topmost_ = false;
     GameFolder game_;
     bool loading_ = true;  // no edits are recorded while the window is built

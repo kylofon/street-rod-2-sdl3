@@ -7,6 +7,7 @@
 #include "platform/platform.h"
 
 #include "host.h"
+#include "keymap.h"   /* PORT: key bindings */
 
 /* PORT: A / Z shift up / down during a race (not in the original, where Space, the joystick button and
  * the left mouse button are one "shift" control and the physics picks the direction from the pedals).
@@ -184,6 +185,7 @@ void kbd_remap_restore(s16 keep_low)
 /* 0001:2fd6 kbd_text_mode_on (cli ... sti) */
 void kbd_text_mode_on(s16 keep_space)
 {
+    keymap_typing(true);                          /* PORT: key bindings: typed keys stay as they are */
     if (keep_space == 0) DSB(DS_kbd_xlat + 0x39) = 0x20;   /* Space (39h) -> ' ' */
     DSB(DS_kbd_xlat + 0x0E) = 0x08;   /* Backspace (0Eh) */
     DSB(DS_kbd_xlat + 0x33) = 0x2C;   /* ',' (33h) */
@@ -194,6 +196,7 @@ void kbd_text_mode_on(s16 keep_space)
 /* 0001:2ffd kbd_text_mode_off (cli ... sti) */
 void kbd_text_mode_off(void)
 {
+    keymap_typing(false);                         /* PORT: key bindings */
     DSB(DS_kbd_xlat + 0x0E) = 0;
     DSB(DS_kbd_xlat + 0x33) = 0;
     DSB(DS_kbd_xlat + 0x34) = 0;

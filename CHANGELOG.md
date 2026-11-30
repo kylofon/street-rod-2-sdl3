@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 - 2026-11-30
+
+- Key bindings: the launcher's Game settings > Key bindings (in place of the "Keys in the game" reminder) changes the
+  driving keys (gas, brake, steer, shift, shift up / down) and the music and sound keys: click a key, press the new
+  one; Default / Apply / Cancel; saved in the launcher's settings and passed with `--keys` (`sr2port --keys
+  gas=0x11,...`). The driving keys change only while driving; Esc, Alt+Enter, the mouse and the pointer keys of the
+  garage and menus keep their job. Without `--keys` the game is as before.
+- Launcher layout: the window shows only the game files and Play; Options, Graphics (window size, full screen,
+  video), Sound and Key bindings are pages of the Game settings menu, each with Apply / Cancel (Esc), all as wide as
+  the main page. The game's command line is unchanged.
+
 ## 0.1.0 - 2026-10-10
 
 First release: a faithful C / SDL3 port of Street Rod 2: The Next Generation (California Dreams, 1991),
